@@ -1,2 +1,3 @@
 .idea
 target
+/quarkus-test-nmi/.cache/

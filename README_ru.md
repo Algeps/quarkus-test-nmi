@@ -43,6 +43,8 @@ public class TestClass {
 
 ### Решение
 
+#### Решение до версии `quarkus.test` 3.22
+
 Унаследываться от класса `QuarkusTestExtension`, переопределив поведения метода, чтобы он всегда вызывал метод
 `InvocationInterceptor.Invocation.proceed()`.
 
@@ -90,3 +92,67 @@ public class YourCustomBuildChainCustomizerProducer implements TestBuildChainCus
 2) Добавить в директорию ресурсов сервис. Директория сервисов (`META-INF/services`) находится в директории ресурсов.
    Создать файл `io.quarkus.test.junit.buildchain.TestBuildChainCustomizerProducer`  и записать туда одну строку:
    свою реализацию интерфейса `io.quarkus.test.junit.buildchain.TestBuildChainCustomizerProducer`.
+
+#### Решение от версии `quarkus.test` 3.22
+
+Начиная с версии `quarkus.test` 3.22, механизм загрузки классов в тестах был полностью переработан
+([подробности в блоге Quarkus](https://quarkus.io/blog/test-classloading-rewrite/),
+[ссылка на коммит изменений в исходном коде](https://github.com/quarkusio/quarkus/commit/ac829ad7a69304c117aceebe2f111b18c202545b)).
+Основное измеение - выполнение тестов в том же загрузчике классов, что и основное приложение, без необходимости
+копирования объектов.
+
+Для использования библиотеки с версией Quarkus 3.22 и выше:
+
+1) Выполнить шаги 1-2 из решения для версий ниже 3.22 (реализация `TestBuildChainCustomizerProducer` и добавление
+   *SPI*).
+
+2) Реализовать провайдер `io.quarkus.test.common.FacadeClassLoaderProvider`, который будет загружать тестовые классы
+   своего реализованного расширения. В данном провайдере должна дублироваться логика загрузки расширения
+   `io.quarkus.test.junit.QuarkusTestExtension` из `io.quarkus.test.junit.classloading.FacadeClassLoader`. На данный
+   момент `io.quarkus.test.junit.classloading.FacadeClassLoader` не предоставляет каких-либо расширений для кроме
+   реализации своего провайдера через *SPI* `io.quarkus.test.common.FacadeClassLoaderProvider`.
+
+3) Добавить в файл `META-INF/services/io.quarkus.test.common.FacadeClassLoaderProvider` наименование класса реализации
+   `io.quarkus.test.common.FacadeClassLoaderProvider`.
+
+Класс `QuarkusTestNMIExtension` был полностью реализован и перенесён в директорию `io.quarkus.test.junit`,
+чтобы не зависеть от изменений кода в `io.quarkus.test.junit.QuarkusTestExtension`.
+
+### Пример запуска
+
+Описание примеров использования находиться в [example](./example/README.md)
+
+### Быстрый старт
+
+1) Склонировать данный репозиторий
+2) Собрать бибилиотеку, выполнив `mvn clean install` в директории [quarkus-test-nmi](quarkus-test-nmi).
+3) Подключить к своему проекту собранную зависимость:
+   ```xml
+   <dependency>
+      <groupId>com.algeps.quarkus</groupId>
+      <artifactId>quarkus-test-nmi</artifactId>
+      <scope>test</scope>
+      <version>3.30.0</version>
+   </dependency>
+   ```
+4) Создайте тестовый класс и аннотируйте его аннотаций `@QuarkusTestNMI` вместо `@QuarkusTest`:
+   ```java
+   @QuarkusTestNMI
+   class GreetingResourceTest {
+
+      @Test
+      void testHelloEndpoint(FuzzedDataProvider fuzzedDataProvider) {
+              given()
+                      .queryParam("name", fuzzedDataProvider.consumeRemainingAsString())
+                      .when()
+                      .get("/hello")
+                      .then()
+                      .statusCode(200);
+      }
+   }
+   ```
+5) Запуск тестов через среду разработки
+
+### SpringMockMVC аналог
+
+У `Quarkus` планируется `RestAssuredMockMvc`: https://github.com/quarkusio/quarkus/issues/50152
